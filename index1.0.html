@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>钻破天际 - 核心玩法验证 Demo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            touch-action: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        ::-webkit-scrollbar {
+            display: none;
+        }
+        .shake {
+            animation: shake 0.2s cubic-bezier(.36,.07,.19,.97) both infinite;
+        }
+        @keyframes shake {
+            0% { transform: translate(0, 0); }
+            25% { transform: translate(2px, 2px) rotate(1deg); }
+            50% { transform: translate(-2px, -1px) rotate(-1deg); }
+            75% { transform: translate(-1px, 2px) rotate(0deg); }
+            100% { transform: translate(0, 0); }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI 层 -->
+    <div id="ui-layer" class="text-white relative">
+        
+        <!-- 1. 主菜单 -->
+        <div id="ui-start-menu" class="absolute inset-0 bg-gray-900/95 flex flex-col items-center justify-center z-[100] interactive backdrop-blur-sm transition-opacity duration-500">
+            <h1 class="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 to-red-600 mb-4 drop-shadow-[0_0_20px_rgba(239,68,68,0.8)] tracking-widest italic transform -skew-x-6">钻破天际</h1>
+            <h2 class="text-2xl font-bold text-yellow-400 mb-12 tracking-[0.2em] italic drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">「要挖洞就要钻破天际！」</h2>
+            
+            <button id="btn-start" class="w-64 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-bold text-xl py-4 rounded-full shadow-[0_0_20px_rgba(220,38,38,0.6)] active:scale-95 transition-all mb-6 border-2 border-red-400">
+                🚀 开始游戏
+            </button>
+            <button id="btn-sound" class="w-64 bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold text-lg py-3 rounded-full shadow-lg active:scale-95 transition-all mb-4 border border-gray-600">
+                🔊 音乐: 开
+            </button>
+            <button id="btn-quit" class="w-64 bg-gray-800 hover:bg-gray-700 text-gray-500 font-bold text-lg py-3 rounded-full shadow-lg active:scale-95 transition-all border border-gray-600">
+                退出游戏
+            </button>
+
+            <div class="absolute bottom-10 text-gray-500 text-sm">核心玩法验证 Demo V11.0 - 1:1 Sorairo Days Chorus</div>
+        </div>
+
+        <!-- 2. 游戏内 HUD -->
+        <div id="hud-container" class="w-full flex justify-between items-start p-4 hidden">
+            <div class="bg-gray-800/80 p-2 rounded-lg border border-gray-600 shadow-lg pointer-events-none">
+                <div class="text-sm text-gray-400">当前深度</div>
+                <div class="text-xl font-bold text-yellow-400" id="ui-depth">0 米</div>
+                <div class="text-xs text-gray-400 mt-1">最高记录: <span id="ui-max-depth">0</span> 米</div>
+            </div>
+            
+            <div class="bg-gray-800/80 p-2 rounded-lg border border-gray-600 shadow-lg flex flex-col items-end pointer-events-none">
+                <div class="text-sm text-gray-400">资金池</div>
+                <div class="text-xl font-bold text-yellow-400 flex items-center">
+                    <span class="mr-1">💰</span>
+                    <span id="ui-coins">0</span>
+                </div>
+                <div id="ui-buff" class="text-xs text-green-400 font-bold mt-1 hidden">
+                    BUFF 生效中!
+                </div>
+            </div>
+        </div>
+
+        <!-- 暂停按钮 -->
+        <button id="btn-pause-game" class="absolute top-4 left-1/2 transform -translate-x-1/2 bg-gray-800/90 hover:bg-gray-700 p-2 px-4 rounded-full border border-gray-500 shadow-lg interactive active:scale-95 text-lg font-bold text-gray-200 z-40 hidden tracking-wider">
+            ⏸️ 暂停
+        </button>
+
+        <!-- 屏幕中央提示 -->
+        <div id="ui-center-tip" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center transition-opacity duration-300 opacity-0 pointer-events-none z-10">
+            <div class="text-2xl font-bold text-white opacity-50 animate-pulse drop-shadow-md">长按屏幕蓄力<br>松开发射</div>
+        </div>
+
+        <!-- 3. 弹窗面板 -->
+        <div id="ui-result" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-gray-900 border-2 border-yellow-500 rounded-xl p-6 text-center shadow-2xl interactive hidden z-50 w-64">
+            <h2 class="text-2xl font-black text-red-500 mb-2">燃油耗尽!</h2>
+            <p class="text-gray-300 mb-2">当前开采深度: <span id="result-depth" class="text-white font-bold">0</span> 米</p>
+            <p class="text-gray-300 mb-4">本次获得金币: <span id="result-coins" class="text-yellow-400 font-bold">0</span></p>
+            <button id="btn-collect" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 rounded-lg shadow-lg active:scale-95 transition-transform">
+                返回营地
+            </button>
+        </div>
+
+        <div id="ui-pause-menu" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-gray-900 border-2 border-blue-500 rounded-xl p-6 text-center shadow-[0_0_30px_rgba(59,130,246,0.3)] interactive hidden z-[90] w-64">
+            <h2 class="text-2xl font-black text-blue-400 mb-6 tracking-widest">游戏暂停</h2>
+            <button id="btn-resume" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg shadow-lg active:scale-95 transition-transform mb-4 border border-blue-400">
+                ▶ 继续游戏
+            </button>
+            <button id="btn-to-menu" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold py-3 rounded-lg shadow-lg active:scale-95 transition-transform border border-gray-600">
+                返回主菜单
+            </button>
+        </div>
+
+        <!-- 底部升级面板 -->
+        <div id="ui-upgrade" class="absolute bottom-0 w-full bg-gray-900/95 rounded-t-xl border-t-2 border-gray-700 p-2 interactive pb-6 transition-transform duration-300 transform translate-y-full z-40">
+            <div class="text-center text-gray-400 text-xs mb-2">—— 钻机升级终端 ——</div>
+            <div class="grid grid-cols-4 gap-1 sm:gap-2 px-2">
+                <button onclick="game.upgrade('power')" class="bg-red-900/50 border border-red-700 py-1.5 px-0 rounded-lg flex flex-col items-center justify-center active:bg-red-800/80 hover:bg-red-800/60 transition-colors">
+                    <div class="text-red-400 font-bold text-[11px] sm:text-xs">动力 Lv.<span id="lvl-power">1</span></div>
+                    <div class="text-[10px] text-gray-300 hidden sm:block">+攻击力</div>
+                    <div class="text-yellow-400 font-bold text-[11px] sm:text-xs mt-0.5">💰<span id="cost-power">20</span></div>
+                </button>
+                <button onclick="game.upgrade('hp')" class="bg-green-900/50 border border-green-700 py-1.5 px-0 rounded-lg flex flex-col items-center justify-center active:bg-green-800/80 hover:bg-green-800/60 transition-colors">
+                    <div class="text-green-400 font-bold text-[11px] sm:text-xs">涂层 Lv.<span id="lvl-hp">1</span></div>
+                    <div class="text-[10px] text-gray-300 hidden sm:block">+生命值</div>
+                    <div class="text-yellow-400 font-bold text-[11px] sm:text-xs mt-0.5">💰<span id="cost-hp">20</span></div>
+                </button>
+                <button onclick="game.upgrade('fuel')" class="bg-blue-900/50 border border-blue-700 py-1.5 px-0 rounded-lg flex flex-col items-center justify-center active:bg-blue-800/80 hover:bg-blue-800/60 transition-colors">
+                    <div class="text-blue-400 font-bold text-[11px] sm:text-xs">续航 Lv.<span id="lvl-fuel">1</span></div>
+                    <div class="text-[10px] text-gray-300 hidden sm:block">+燃油量</div>
+                    <div class="text-yellow-400 font-bold text-[11px] sm:text-xs mt-0.5">💰<span id="cost-fuel">20</span></div>
+                </button>
+                <button onclick="game.upgrade('battery')" class="bg-purple-900/50 border border-purple-700 py-1.5 px-0 rounded-lg flex flex-col items-center justify-center active:bg-purple-800/80 hover:bg-purple-800/60 transition-colors">
+                    <div class="text-purple-400 font-bold text-[11px] sm:text-xs">电池 Lv.<span id="lvl-battery">1</span></div>
+                    <div class="text-[10px] text-gray-300 hidden sm:block">+蓄电速度</div>
+                    <div class="text-yellow-400 font-bold text-[11px] sm:text-xs mt-0.5">💰<span id="cost-battery">20</span></div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 核心数值系统 ---
+        const Stats = {
+            power: { level: 1, base: 10, step: 5, costBase: 20 },
+            hp: { level: 1, base: 100, step: 30, costBase: 20 },
+            fuel: { level: 1, base: 3.0, step: 0.5, costBase: 20 },
+            battery: { level: 1, base: 2.0, step: 0.9, costBase: 20 }
+        };
+
+        const getVal = (stat) => {
+            let s = Stats[stat];
+            if (stat === 'battery') return Math.max(0.5, s.base * Math.pow(s.step, s.level - 1));
+            return s.base + (s.level - 1) * s.step;
+        };
+
+        const getCost = (stat) => {
+            return Math.floor(Stats[stat].costBase * Math.pow(1.2, Stats[stat].level - 1));
+        };
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        const STATE = {
+            START_MENU: -1,
+            DOCKED: 0,
+            CHARGING: 1,
+            FLYING: 2,
+            DRILLING: 3,
+            FALLING: 4,
+            RECHARGING: 5,
+            RESULT: 6,
+            PAUSED: 7
+        };
+
+        // --- 音频上下文与主音量控制 ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const masterGain = audioCtx.createGain();
+        masterGain.gain.value = 1;
+        masterGain.connect(audioCtx.destination);
+        let soundEnabled = true;
+
+        // =========================================================
+        // 终极 8-Bit Chiptune 引擎: 1:1 纯净版 Sorairo Days (高潮副歌)
+        // =========================================================
+        
+        // 频率映射表 (C Minor)
+        const F = {
+            'Gs2': 103.83, 'As2': 116.54, 'C3': 130.81, 'Ds3': 155.56,
+            'As4': 466.16, 'C5': 523.25, 'D5': 587.33, 'Ds5': 622.25, 'F5': 698.46, 'G5': 783.99,
+            '0': 0
+        };
+
+        // 1:1 像素级复刻的经典高潮主旋律 (Hashiridasu omoi ga ima...)
+        const M_CHORUS = 
+            "G5 0 G5 0 F5 0 Ds5 0 C5 0 C5 0 G5 0 F5 0 " + // Hashiridasu omoi
+            "Ds5 0 F5 0 G5 0 0 0 0 0 0 0 0 0 0 0 " +      // ga ima
+            "G5 0 G5 0 F5 0 Ds5 0 Ds5 0 D5 0 C5 0 As4 0 " + // Hoshizora wo kakeru
+            "0 0 C5 0 Ds5 0 D5 0 C5 0 As4 0 C5 0 0 0 " +  // asu wo mayoi
+            "C5 0 C5 0 G5 0 F5 0 Ds5 0 F5 0 G5 0 0 0 " +  // naku mitsumete iru
+            "0 0 0 0 0 0 0 0 G5 0 G5 0 F5 0 Ds5 0 " +      // (rest) kimi ni hi
+            "Ds5 0 D5 0 C5 0 0 0 0 0 0 0 0 0 0 0 " +      // kari are
+            "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ";           // (rest loop)
+
+        // 原版和弦走向贝斯垫底 (Ab - Bb - Cm - Eb -> Ab - Bb - Cm - Cm)
+        const B_CHORUS = 
+            "Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 " +
+            "As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 " +
+            "C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 " +
+            "Ds3 0 Ds3 0 Ds3 0 Ds3 0 Ds3 0 Ds3 0 Ds3 0 Ds3 0 " +
+            "Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 Gs2 0 " +
+            "As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 As2 0 " +
+            "C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 " +
+            "C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 C3 0 ";
+
+        const bgm = {
+            isPlaying: false,
+            tickIndex: 0,
+            nextTickTime: 0,
+            tickDuration: 0.0857, // 175 BPM (原曲标准速度)
+            
+            leadSeq: M_CHORUS.trim().split(/\s+/).map(n => F[n] || 0),
+            bassSeq: B_CHORUS.trim().split(/\s+/).map(n => F[n] || 0),
+
+            schedule: function() {
+                if (!this.isPlaying) return;
+                let currentTime = audioCtx.currentTime;
+                
+                while (this.nextTickTime < currentTime + 0.15) {
+                    
+                    // Channel 1: 主旋律 (方波)
+                    let leadFreq = this.leadSeq[this.tickIndex % this.leadSeq.length];
+                    if (leadFreq > 0) {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'square';
+                        osc.frequency.value = leadFreq;
+                        
+                        // 经典任天堂颗粒感，清脆明亮
+                        gain.gain.setValueAtTime(0.08, this.nextTickTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.nextTickTime + this.tickDuration * 0.9);
+                        
+                        osc.connect(gain);
+                        gain.connect(masterGain);
+                        osc.start(this.nextTickTime);
+                        osc.stop(this.nextTickTime + this.tickDuration);
+                    }
+
+                    // Channel 2: 贝斯伴奏 (三角波)
+                    let bassFreq = this.bassSeq[this.tickIndex % this.bassSeq.length];
+                    if (bassFreq > 0) {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.value = bassFreq;
+                        
+                        // 贝斯连音，提供稳定的和弦推进感
+                        gain.gain.setValueAtTime(0.15, this.nextTickTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.nextTickTime + this.tickDuration * 1.5);
+                        
+                        osc.connect(gain);
+                        gain.connect(masterGain);
+                        osc.start(this.nextTickTime);
+                        osc.stop(this.nextTickTime + this.tickDuration * 2);
+                    }
+
+                    this.nextTickTime += this.tickDuration;
+                    this.tickIndex++;
+                }
+
+                requestAnimationFrame(() => this.schedule());
+            },
+
+            resume: function() {
+                if (this.isPlaying) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                this.isPlaying = true;
+                this.nextTickTime = audioCtx.currentTime + 0.05;
+                this.schedule();
+            },
+
+            pause: function() {
+                this.isPlaying = false;
+            },
+            
+            reset: function() {
+                this.pause();
+                this.tickIndex = 0;
+            }
+        };
+
+        // 简易原生交互音效引擎
+        const sfx = {
+            chargeOsc: null,
+            chargeGain: null,
+            init: function() {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            },
+            play: function(type) {
+                if (!soundEnabled) return;
+                this.init();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(masterGain); 
+                const now = audioCtx.currentTime;
+
+                switch(type) {
+                    case 'hit': 
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(200 + Math.random()*150, now);
+                        osc.frequency.exponentialRampToValueAtTime(50, now + 0.1);
+                        gain.gain.setValueAtTime(0.2, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                        osc.start(now); osc.stop(now + 0.1);
+                        break;
+                    case 'launch':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(400, now);
+                        osc.frequency.exponentialRampToValueAtTime(50, now + 0.4);
+                        gain.gain.setValueAtTime(0.5, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                        osc.start(now); osc.stop(now + 0.4);
+                        break;
+                    case 'break':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(100, now);
+                        osc.frequency.exponentialRampToValueAtTime(10, now + 0.3);
+                        gain.gain.setValueAtTime(0.6, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                        osc.start(now); osc.stop(now + 0.3);
+                        break;
+                    case 'coin':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(800, now);
+                        osc.frequency.setValueAtTime(1200, now + 0.05);
+                        gain.gain.setValueAtTime(0.3, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                        osc.start(now); osc.stop(now + 0.2);
+                        break;
+                    case 'damage':
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(150, now);
+                        osc.frequency.linearRampToValueAtTime(50, now + 0.2);
+                        gain.gain.setValueAtTime(0.5, now);
+                        gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                        osc.start(now); osc.stop(now + 0.2);
+                        break;
+                    case 'explode':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(100, now);
+                        osc.frequency.exponentialRampToValueAtTime(10, now + 1.0);
+                        gain.gain.setValueAtTime(0.8, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 1.0);
+                        osc.start(now); osc.stop(now + 1.0);
+                        break;
+                    case 'upgrade':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(400, now);
+                        osc.frequency.setValueAtTime(600, now + 0.1);
+                        osc.frequency.setValueAtTime(800, now + 0.2);
+                        gain.gain.setValueAtTime(0.3, now);
+                        gain.gain.linearRampToValueAtTime(0.01, now + 0.4);
+                        osc.start(now); osc.stop(now + 0.4);
+                        break;
+                    case 'error':
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(150, now);
+                        osc.frequency.setValueAtTime(100, now + 0.1);
+                        gain.gain.setValueAtTime(0.4, now);
+                        gain.gain.linearRampToValueAtTime(0.01, now + 0.3);
+                        osc.start(now); osc.stop(now + 0.3);
+                        break;
+                }
+            },
+            startCharge: function(duration) {
+                if (!soundEnabled) return;
+                this.init();
+                this.stopCharge(); 
+                this.chargeOsc = audioCtx.createOscillator();
+                this.chargeGain = audioCtx.createGain();
+                this.chargeOsc.type = 'sine';
+                this.chargeOsc.frequency.setValueAtTime(200, audioCtx.currentTime);
+                this.chargeOsc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + duration);
+                this.chargeGain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                this.chargeOsc.connect(this.chargeGain);
+                this.chargeGain.connect(masterGain);
+                this.chargeOsc.start();
+            },
+            stopCharge: function() {
+                if(this.chargeOsc && this.chargeGain) {
+                    this.chargeGain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                    this.chargeOsc.stop(audioCtx.currentTime + 0.1);
+                    this.chargeOsc = null;
+                }
+            }
+        };
+
+        class Game {
+            constructor() {
+                this.state = STATE.START_MENU; 
+                this.prevState = STATE.DOCKED; 
+                
+                this.coins = 100; 
+                this.maxDepth = 0;
+                this.currentDepth = 0;
+                this.runCoins = 0;
+
+                this.drill = {
+                    x: width / 2,
+                    y: height - 220,
+                    rotation: 0,
+                    charge: 0,
+                    fuel: 0,
+                    maxFuel: 0,
+                    hp: 0,
+                    maxHp: 0,
+                    yVel: 0,
+                    heat: 0,
+                    rechargeProgress: 1,
+                    isDestroyed: false
+                };
+
+                this.targetY = height * 0.4;
+                this.blocks = [];
+                this.particles = [];
+                this.floatingTexts = [];
+                this.artifacts = [];
+
+                this.tunnelWidth = 100;
+                this.wallScroll = 0;
+
+                this.buffs = {
+                    powerMult: 1,
+                    coinMult: 1,
+                    timer: 0
+                };
+
+                this.bgmStarted = false;
+
+                this.lastTime = performance.now();
+                this.bindEvents();
+                this.updateUI();
+                requestAnimationFrame(this.loop.bind(this));
+            }
+
+            bindEvents() {
+                canvas.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
+                canvas.addEventListener('pointerup', (e) => this.handlePointerUp(e));
+                
+                // 开始主菜单按钮
+                document.getElementById('btn-start').addEventListener('click', () => {
+                    document.getElementById('ui-start-menu').classList.add('opacity-0', 'pointer-events-none');
+                    setTimeout(() => document.getElementById('ui-start-menu').classList.add('hidden'), 500);
+                    
+                    document.getElementById('hud-container').classList.remove('hidden');
+                    document.getElementById('btn-pause-game').classList.remove('hidden');
+                    document.getElementById('ui-upgrade').classList.remove('translate-y-full');
+                    document.getElementById('ui-center-tip').classList.remove('opacity-0');
+                    
+                    sfx.init();
+                    if (!this.bgmStarted && soundEnabled) {
+                        bgm.resume();
+                        this.bgmStarted = true;
+                    }
+                    this.state = STATE.DOCKED;
+                });
+
+                document.getElementById('btn-sound').addEventListener('click', () => {
+                    soundEnabled = !soundEnabled;
+                    masterGain.gain.value = soundEnabled ? 1 : 0;
+                    document.getElementById('btn-sound').innerHTML = soundEnabled ? '🔊 音乐: 开' : '🔇 音乐: 关';
+                    
+                    if (soundEnabled && !this.bgmStarted && this.state !== STATE.START_MENU) {
+                        sfx.init();
+                        bgm.resume();
+                        this.bgmStarted = true;
+                    }
+                });
+
+                document.getElementById('btn-quit').addEventListener('click', () => {
+                    alert("感谢游玩！\n由于浏览器限制，请直接关闭当前标签页退出游戏。");
+                });
+
+                // 局内暂停相关按钮
+                document.getElementById('btn-pause-game').addEventListener('click', () => {
+                    if (this.state !== STATE.PAUSED && this.state !== STATE.START_MENU && this.state !== STATE.RESULT) {
+                        this.pauseGame();
+                    }
+                });
+
+                document.getElementById('btn-resume').addEventListener('click', () => {
+                    this.resumeGame();
+                });
+
+                document.getElementById('btn-to-menu').addEventListener('click', () => {
+                    this.returnToMenu();
+                });
+
+                // 结算按钮
+                document.getElementById('btn-collect').addEventListener('click', () => {
+                    sfx.play('coin');
+                    this.coins += this.runCoins;
+                    this.runCoins = 0;
+                    document.getElementById('ui-result').classList.add('hidden');
+                    
+                    this.state = STATE.RECHARGING;
+                    this.drill.rechargeProgress = 0;
+                    document.getElementById('ui-center-tip').classList.add('opacity-0');
+                    document.getElementById('ui-upgrade').classList.remove('translate-y-full'); 
+                    this.updateUI();
+                });
+            }
+
+            pauseGame() {
+                sfx.stopCharge(); 
+                bgm.pause();
+                this.prevState = this.state;
+                this.state = STATE.PAUSED;
+                document.getElementById('ui-pause-menu').classList.remove('hidden');
+            }
+
+            resumeGame() {
+                this.state = this.prevState;
+                document.getElementById('ui-pause-menu').classList.add('hidden');
+                if(this.state === STATE.CHARGING) sfx.startCharge(getVal('battery'));
+                if (soundEnabled) bgm.resume();
+            }
+
+            returnToMenu() {
+                document.getElementById('ui-pause-menu').classList.add('hidden');
+                document.getElementById('ui-result').classList.add('hidden');
+                document.getElementById('hud-container').classList.add('hidden');
+                document.getElementById('btn-pause-game').classList.add('hidden');
+                document.getElementById('ui-upgrade').classList.add('translate-y-full');
+                document.getElementById('ui-center-tip').classList.add('opacity-0');
+                
+                let startMenu = document.getElementById('ui-start-menu');
+                startMenu.classList.remove('hidden');
+                setTimeout(() => startMenu.classList.remove('opacity-0', 'pointer-events-none'), 50);
+
+                this.state = STATE.START_MENU;
+                this.runCoins = 0;
+                this.currentDepth = 0;
+                this.blocks = [];
+                this.particles = [];
+                this.floatingTexts = [];
+                this.artifacts = [];
+                
+                this.drill.y = height - 220;
+                this.drill.rotation = 0;
+                this.drill.fuel = 0;
+                this.drill.charge = 0;
+                this.drill.heat = 0;
+                this.drill.isDestroyed = false;
+                this.drill.rechargeProgress = 1;
+                
+                this.buffs.timer = 0;
+                this.buffs.powerMult = 1;
+                this.buffs.coinMult = 1;
+                
+                this.updateUI();
+                
+                bgm.reset(); // 回到主菜单时重置 BGM 到最开始
+                this.bgmStarted = false;
+            }
+
+            handlePointerDown(e) {
+                if (e.target !== canvas) return;
+                if (this.state === STATE.START_MENU || this.state === STATE.PAUSED) return;
+                
+                sfx.init();
+
+                if (this.state === STATE.DOCKED) {
+                    this.state = STATE.CHARGING;
+                    this.drill.charge = 0;
+                    sfx.startCharge(getVal('battery'));
+                    document.getElementById('ui-center-tip').classList.add('opacity-0');
+                    document.getElementById('ui-upgrade').classList.add('translate-y-full'); 
+                } 
+                else if (this.state === STATE.RECHARGING) {
+                    this.spawnFloatingText(e.clientX, e.clientY, "平台充能中...", "#10b981");
+                }
+                else if (this.state === STATE.DRILLING) {
+                    this.tapDrill(e.clientX, e.clientY);
+                }
+            }
+
+            handlePointerUp(e) {
+                if (this.state === STATE.CHARGING) {
+                    sfx.stopCharge();
+                    this.launchDrill();
+                }
+            }
+
+            launchDrill() {
+                if (this.drill.charge < 0.2) {
+                    sfx.play('error');
+                    this.state = STATE.DOCKED;
+                    document.getElementById('ui-upgrade').classList.remove('translate-y-full');
+                    document.getElementById('ui-center-tip').classList.remove('opacity-0');
+                    return;
+                }
+
+                this.state = STATE.FLYING;
+                this.drill.maxFuel = getVal('fuel') * this.drill.charge;
+                this.drill.fuel = this.drill.maxFuel;
+                this.drill.maxHp = getVal('hp');
+                this.drill.hp = this.drill.maxHp;
+                this.drill.isDestroyed = false; 
+                
+                sfx.play('launch');
+                this.runCoins = 0;
+                
+                if (this.blocks.length === 0) {
+                    this.spawnBlock();
+                } else {
+                    this.blocks[0].y = -400; 
+                }
+            }
+
+            tapDrill(x, y) {
+                if (this.blocks.length === 0) return;
+                
+                let block = this.blocks[0];
+                let damage = getVal('power') * this.buffs.powerMult;
+                
+                damage = damage * (0.9 + Math.random() * 0.2);
+                block.hp -= damage;
+
+                this.drill.heat = Math.min(1.0, this.drill.heat + 0.3);
+
+                sfx.play('hit');
+
+                canvas.classList.add('shake');
+                setTimeout(() => canvas.classList.remove('shake'), 50);
+
+                this.spawnParticles(width / 2, this.targetY, '#facc15', 5);
+                this.spawnFloatingText(width / 2 + (Math.random()*40-20), this.targetY + (Math.random()*40-20), `-${Math.floor(damage)}`, '#ff4444');
+
+                if (block.hp <= 0) {
+                    this.breakBlock(block);
+                }
+            }
+
+            breakBlock(block) {
+                let reward = Math.floor(block.reward * this.buffs.coinMult);
+                this.runCoins += reward;
+                this.currentDepth++;
+                
+                if (this.currentDepth > this.maxDepth) this.maxDepth = this.currentDepth;
+
+                this.spawnFloatingText(width / 2, this.targetY - 50, `+${reward} 💰`, '#facc15');
+                this.spawnParticles(width / 2, this.targetY, '#888888', 20); 
+                sfx.play('break');
+
+                if (Math.random() < 0.2) {
+                    this.spawnArtifact();
+                }
+
+                this.blocks.shift(); 
+                this.state = STATE.FLYING; 
+                this.updateUI();
+            }
+
+            spawnBlock() {
+                let depth = this.currentDepth;
+                let hp = 50 * Math.pow(1.15, depth);
+                let reward = 10 * Math.pow(1.1, depth);
+                
+                let isBoss = (depth + 1) % 5 === 0;
+                let tentacles = [];
+                let attackDamage = 0;
+
+                if (isBoss) {
+                    hp *= 3;
+                    reward *= 5;
+                    attackDamage = 20 * Math.pow(1.15, depth); 
+                    tentacles = [
+                        { side: -1, state: 'idle', timer: 1 + Math.random(), extend: 0 },
+                        { side: 1, state: 'idle', timer: 2 + Math.random(), extend: 0 }
+                    ];
+                }
+
+                this.blocks.push({
+                    y: -200, 
+                    hp: hp,
+                    maxHp: hp,
+                    reward: reward,
+                    isBoss: isBoss,
+                    tentacles: tentacles, 
+                    attackDamage: attackDamage, 
+                    color: isBoss ? '#7f1d1d' : '#4b5563' 
+                });
+            }
+
+            spawnArtifact() {
+                const types = [
+                    { name: '狂暴', color: '#ef4444', effect: () => { this.buffs.powerMult = 2; this.buffs.timer = 5; } },
+                    { name: '寻宝', color: '#eab308', effect: () => { this.buffs.coinMult = 3; this.buffs.timer = 5; } },
+                    { name: '燃油', color: '#3b82f6', effect: () => { this.drill.fuel = Math.min(this.drill.maxFuel, this.drill.fuel + 2); } }
+                ];
+                let type = types[Math.floor(Math.random() * types.length)];
+                
+                this.artifacts.push({
+                    y: -100,
+                    type: type,
+                    active: true
+                });
+            }
+
+            spawnParticles(x, y, color, count) {
+                for(let i=0; i<count; i++) {
+                    this.particles.push({
+                        x: x, y: y,
+                        vx: (Math.random() - 0.5) * 10,
+                        vy: (Math.random() - 0.5) * 10 - 2,
+                        life: 1.0,
+                        color: color
+                    });
+                }
+            }
+
+            spawnFloatingText(x, y, text, color) {
+                this.floatingTexts.push({
+                    x: x, y: y,
+                    text: text,
+                    color: color,
+                    life: 1.0
+                });
+            }
+
+            upgrade(stat) {
+                let cost = getCost(stat);
+                if (this.coins >= cost) {
+                    this.coins -= cost;
+                    Stats[stat].level++;
+                    sfx.play('upgrade');
+                    this.updateUI();
+                } else {
+                    sfx.play('error');
+                    let btn = document.getElementById(`cost-${stat}`).parentElement;
+                    btn.classList.add('shake');
+                    setTimeout(() => btn.classList.remove('shake'), 200);
+                }
+            }
+
+            updateUI() {
+                document.getElementById('ui-coins').innerText = Math.floor(this.coins);
+                document.getElementById('ui-depth').innerText = `${this.currentDepth} 米`;
+                document.getElementById('ui-max-depth').innerText = this.maxDepth;
+
+                ['power', 'hp', 'fuel', 'battery'].forEach(stat => {
+                    document.getElementById(`lvl-${stat}`).innerText = Stats[stat].level;
+                    document.getElementById(`cost-${stat}`).innerText = getCost(stat);
+                    
+                    let btn = document.getElementById(`cost-${stat}`).parentElement;
+                    if (this.coins >= getCost(stat)) {
+                        btn.style.opacity = '1';
+                    } else {
+                        btn.style.opacity = '0.5';
+                    }
+                });
+
+                let buffUI = document.getElementById('ui-buff');
+                if (this.buffs.timer > 0) {
+                    buffUI.classList.remove('hidden');
+                    let txt = [];
+                    if (this.buffs.powerMult > 1) txt.push("攻击x2");
+                    if (this.buffs.coinMult > 1) txt.push("金币x3");
+                    buffUI.innerText = txt.join(" ") + ` (${this.buffs.timer.toFixed(1)}s)`;
+                } else {
+                    buffUI.classList.add('hidden');
+                }
+            }
+
+            endRun() {
+                this.state = STATE.FALLING;
+                this.buffs.timer = 0;
+                this.buffs.powerMult = 1;
+                this.buffs.coinMult = 1;
+            }
+
+            drillExplode() {
+                this.drill.isDestroyed = true;
+                this.drill.fuel = 0; 
+                
+                sfx.play('explode');
+
+                this.spawnParticles(this.drill.x, this.drill.y, '#ef4444', 30); 
+                this.spawnParticles(this.drill.x, this.drill.y, '#f97316', 30); 
+                this.spawnParticles(this.drill.x, this.drill.y, '#334155', 20); 
+                
+                this.spawnFloatingText(this.drill.x, this.drill.y - 30, "机甲损毁!", "#ef4444");
+                
+                canvas.classList.add('shake');
+                setTimeout(() => canvas.classList.remove('shake'), 200);
+
+                this.endRun();
+            }
+
+            showResult() {
+                document.getElementById('ui-upgrade').classList.add('translate-y-full'); 
+                
+                let titleUI = document.querySelector('#ui-result h2');
+                if (this.drill.isDestroyed) {
+                    titleUI.innerText = "涂层破裂 机甲损毁!";
+                    titleUI.className = "text-2xl font-black text-red-600 mb-2";
+                } else {
+                    titleUI.innerText = "燃油耗尽!";
+                    titleUI.className = "text-2xl font-black text-yellow-500 mb-2";
+                }
+
+                document.getElementById('result-depth').innerText = this.currentDepth;
+                document.getElementById('result-coins').innerText = this.runCoins;
+                document.getElementById('ui-result').classList.remove('hidden');
+            }
+
+            loop(timestamp) {
+                let dt = (timestamp - this.lastTime) / 1000;
+                if (dt > 0.1) dt = 0.1; 
+                this.lastTime = timestamp;
+
+                this.tunnelWidth = 100;
+
+                this.update(dt);
+                this.draw();
+
+                requestAnimationFrame(this.loop.bind(this));
+            }
+
+            update(dt) {
+                if (this.state === STATE.PAUSED || this.state === STATE.START_MENU) {
+                    if (this.state === STATE.START_MENU) {
+                        this.drill.y = height - 220 + Math.sin(performance.now() / 500) * 5;
+                    }
+                    return; 
+                }
+
+                if (this.buffs.timer > 0) {
+                    this.buffs.timer -= dt;
+                    if (this.buffs.timer <= 0) {
+                        this.buffs.powerMult = 1;
+                        this.buffs.coinMult = 1;
+                    }
+                    this.updateUI();
+                }
+
+                if (this.drill.heat > 0) {
+                    this.drill.heat = Math.max(0, this.drill.heat - dt * 0.4); 
+                }
+
+                switch (this.state) {
+                    case STATE.RECHARGING:
+                        let penaltyMultiplier = this.drill.isDestroyed ? 2 : 1;
+                        let rTime = getVal('battery') * 2.5 * penaltyMultiplier; 
+                        this.drill.rechargeProgress += dt / rTime;
+                        if (this.drill.rechargeProgress >= 1) {
+                            this.drill.rechargeProgress = 1;
+                            this.state = STATE.DOCKED;
+                            document.getElementById('ui-center-tip').classList.remove('opacity-0');
+                            document.getElementById('ui-center-tip').innerHTML = '<div class="text-2xl font-bold text-white opacity-50 animate-pulse drop-shadow-md">长按屏幕蓄力<br>松开发射</div>';
+                        }
+                        this.drill.y = height - 220; 
+                        this.drill.rotation = 0;
+                        break;
+
+                    case STATE.RESULT:
+                    case STATE.DOCKED:
+                        this.drill.y = height - 220;
+                        this.drill.rotation = 0;
+                        break;
+
+                    case STATE.CHARGING:
+                        let fullChargeTime = getVal('battery');
+                        this.drill.charge += dt / fullChargeTime;
+                        if (this.drill.charge > 1) this.drill.charge = 1;
+                        this.drill.x = width / 2 + (Math.random() - 0.5) * (this.drill.charge * 10);
+                        break;
+
+                    case STATE.FLYING:
+                        this.drill.x = width / 2;
+                        if (this.drill.y > this.targetY) {
+                            this.drill.y -= 800 * dt;
+                        } else {
+                            this.drill.y = this.targetY;
+                            if (this.blocks.length === 0) {
+                                this.spawnBlock();
+                            }
+                        }
+
+                        if (this.blocks.length > 0) {
+                            let b = this.blocks[0];
+                            if (b.y < this.targetY - 100) {
+                                b.y += 600 * dt;
+                            } else {
+                                b.y = this.targetY - 100;
+                                this.state = STATE.DRILLING;
+                            }
+                        }
+                        
+                        this.drill.fuel -= dt * 0.2;
+                        if (this.drill.fuel <= 0) this.endRun();
+                        
+                        this.drill.rotation += 10 * dt; 
+                        this.wallScroll += 800 * dt; 
+                        break;
+
+                    case STATE.DRILLING:
+                        this.drill.rotation += 25 * dt; 
+                        this.drill.x = width / 2 + (Math.random() - 0.5) * 6; 
+                        this.wallScroll += 50 * dt; 
+                        
+                        if (this.blocks.length > 0 && this.blocks[0].isBoss && !this.drill.isDestroyed) {
+                            let b = this.blocks[0];
+                            b.tentacles.forEach(t => {
+                                if (t.state === 'idle') {
+                                    t.timer -= dt;
+                                    if (t.timer <= 0) {
+                                        t.state = 'striking'; 
+                                        t.extend = 0;
+                                    }
+                                } else if (t.state === 'striking') {
+                                    t.extend += 600 * dt; 
+                                    if (t.extend >= 100) { 
+                                        t.state = 'retracting'; 
+                                        
+                                        this.drill.hp -= b.attackDamage;
+                                        sfx.play('damage'); 
+                                        this.spawnFloatingText(this.drill.x + (t.side*40), this.drill.y, `-${Math.floor(b.attackDamage)}涂层`, '#10b981');
+                                        
+                                        canvas.classList.add('shake');
+                                        setTimeout(() => canvas.classList.remove('shake'), 100);
+
+                                        if (this.drill.hp <= 0) {
+                                            this.drill.hp = 0;
+                                            this.drillExplode();
+                                        }
+                                    }
+                                } else if (t.state === 'retracting') {
+                                    t.extend -= 400 * dt; 
+                                    if (t.extend <= 0) {
+                                        t.extend = 0;
+                                        t.state = 'idle';
+                                        t.timer = 1 + Math.random(); 
+                                    }
+                                }
+                            });
+                        }
+
+                        this.drill.fuel -= dt;
+                        if (this.drill.fuel <= 0 && !this.drill.isDestroyed) {
+                            this.endRun();
+                        }
+                        break;
+
+                    case STATE.FALLING:
+                        this.drill.y += 1000 * dt;
+                        this.drill.rotation += 2 * dt;
+                        this.wallScroll -= 1000 * dt; 
+                        
+                        if (this.drill.isDestroyed && Math.random() < 0.4) {
+                            this.spawnParticles(this.drill.x, this.drill.y - 30, '#334155', 2); 
+                        }
+
+                        this.blocks.forEach(b => {
+                            b.y -= 1000 * dt;
+                        });
+
+                        if (this.drill.y > height - 220) {
+                            this.drill.y = height - 220;
+                            this.showResult();
+                            this.state = STATE.RESULT; 
+                        }
+                        break;
+                }
+
+                this.artifacts.forEach(a => {
+                    if (this.state === STATE.FLYING || this.state === STATE.DRILLING) {
+                        a.y += 300 * dt; 
+                        if (a.active && a.y > this.drill.y - 100 && a.y < this.drill.y + 100) {
+                            a.active = false;
+                            a.type.effect();
+                            sfx.play('coin'); 
+                            this.spawnFloatingText(width/2, this.drill.y - 50, a.type.name + "!", a.type.color);
+                            this.updateUI();
+                        }
+                    }
+                });
+                this.artifacts = this.artifacts.filter(a => a.active && a.y < height);
+
+                this.particles.forEach(p => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 20 * dt; 
+                    p.life -= dt * 1.5;
+                });
+                this.particles = this.particles.filter(p => p.life > 0);
+
+                this.floatingTexts.forEach(ft => {
+                    ft.y -= 50 * dt;
+                    ft.life -= dt;
+                });
+                this.floatingTexts = this.floatingTexts.filter(ft => ft.life > 0);
+            }
+
+            draw() {
+                ctx.fillStyle = '#0a0a0c';
+                ctx.fillRect(0, 0, width, height);
+
+                let wallWidth = (width - this.tunnelWidth) / 2;
+
+                ctx.strokeStyle = '#111827';
+                ctx.lineWidth = 2;
+                let centerOffset = (this.wallScroll * 0.4) % 100; 
+                if (centerOffset < 0) centerOffset += 100;
+                if (this.state !== STATE.START_MENU && this.state !== STATE.DOCKED) {
+                    for(let i=-100; i<height; i+=100) {
+                        ctx.beginPath();
+                        ctx.moveTo(wallWidth, i + centerOffset);
+                        ctx.lineTo(width - wallWidth, i + centerOffset);
+                        ctx.stroke();
+                    }
+                }
+
+                this.blocks.forEach(b => {
+                    ctx.save();
+                    ctx.translate(width/2, b.y);
+                    
+                    ctx.fillStyle = b.color;
+                    ctx.fillRect(-this.tunnelWidth/2, -800, this.tunnelWidth, 850); 
+                    
+                    ctx.fillStyle = '#111827';
+                    ctx.fillRect(-this.tunnelWidth/2, 40, this.tunnelWidth, 10);
+                    
+                    let hpPercent = b.hp / b.maxHp;
+                    if (hpPercent < 0.5) {
+                        ctx.strokeStyle = '#111';
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.moveTo(-this.tunnelWidth/3, -30);
+                        ctx.lineTo(-this.tunnelWidth/6, 10);
+                        ctx.lineTo(this.tunnelWidth/6, -20);
+                        ctx.lineTo(this.tunnelWidth/3, 20);
+                        ctx.stroke();
+                    }
+
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(-40, -20, 80, 8);
+                    ctx.fillStyle = '#ef4444';
+                    ctx.fillRect(-40, -20, 80 * hpPercent, 8);
+                    
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 12px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(b.isBoss ? '【BOSS】' : '【岩层】', 0, -30);
+                    
+                    if (b.isBoss) {
+                        b.tentacles.forEach(t => {
+                            ctx.beginPath();
+                            let startX = t.side * (this.tunnelWidth / 2 - 15);
+                            let startY = 40;
+                            let endX = startX - t.side * (t.extend * 0.3);
+                            let endY = startY + t.extend;
+
+                            ctx.moveTo(startX, startY);
+                            ctx.quadraticCurveTo(startX, startY + t.extend * 0.5, endX, endY);
+                            
+                            ctx.strokeStyle = '#991b1b'; 
+                            ctx.lineWidth = 6;
+                            ctx.lineCap = 'round';
+                            ctx.stroke();
+
+                            ctx.fillStyle = '#facc15';
+                            ctx.beginPath();
+                            ctx.arc(endX, endY, 4, 0, Math.PI*2);
+                            ctx.fill();
+                        });
+                    }
+                    ctx.restore();
+                });
+
+                this.artifacts.forEach(a => {
+                    if(!a.active) return;
+                    ctx.save();
+                    ctx.translate(width/2, a.y);
+                    ctx.fillStyle = a.type.color;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.globalAlpha = 0.5 + Math.sin(performance.now()/100)*0.5;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 25, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.globalAlpha = 1.0;
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '10px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('🎁', 0, 4);
+                    ctx.restore();
+                });
+
+                if (this.drill.y > height - 400 || this.state === STATE.START_MENU) { 
+                    ctx.save();
+                    let platY = height - 180; 
+                    
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillRect(width/2 - this.tunnelWidth/2 - 20, platY, this.tunnelWidth + 40, height - platY);
+                    
+                    ctx.fillStyle = '#1e293b';
+                    ctx.fillRect(width/2 - this.tunnelWidth/2 - 20, platY, this.tunnelWidth + 40, 20);
+                    
+                    ctx.strokeStyle = (this.state === STATE.RECHARGING) ? '#10b981' : '#3b82f6';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(width/2 - this.tunnelWidth/2, platY + 2);
+                    ctx.lineTo(width/2 + this.tunnelWidth/2, platY + 2);
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#020617';
+                    ctx.fillRect(width/2 - 40, platY + 20, 80, 15);
+
+                    if (this.state === STATE.RECHARGING) {
+                        let chargeColor = this.drill.isDestroyed ? '#ef4444' : '#10b981';
+                        let chargeGlow = this.drill.isDestroyed ? '#dc2626' : '#059669';
+
+                        ctx.fillStyle = chargeColor; 
+                        ctx.fillRect(width/2 - 40, platY + 20, 80 * this.drill.rechargeProgress, 15);
+                        
+                        ctx.shadowColor = chargeColor;
+                        ctx.shadowBlur = 10;
+                        ctx.fillRect(width/2 - 40, platY + 20, 80 * this.drill.rechargeProgress, 15);
+                        ctx.shadowBlur = 0; 
+                        
+                        ctx.fillStyle = (Math.floor(performance.now() / 200) % 2 === 0) ? chargeColor : chargeGlow;
+                        ctx.font = 'bold 12px sans-serif';
+                        ctx.textAlign = 'center';
+                        
+                        let tipText = this.drill.isDestroyed ? '机甲大修' : '系统充能';
+                        ctx.fillText(`${tipText}中 ${Math.floor(this.drill.rechargeProgress*100)}%`, width/2, platY + 50);
+                        
+                        if (Math.random() < 0.5 && this.state !== STATE.PAUSED) {
+                            ctx.strokeStyle = chargeColor;
+                            ctx.lineWidth = 2;
+                            ctx.beginPath();
+                            let lx = width/2 + (Math.random()-0.5)*40;
+                            ctx.moveTo(lx, platY);
+                            ctx.lineTo(lx, platY - 20 - Math.random()*20);
+                            ctx.stroke();
+                        }
+                    } else if (this.state === STATE.DOCKED || this.state === STATE.CHARGING || this.state === STATE.START_MENU) {
+                        ctx.fillStyle = '#10b981';
+                        ctx.fillRect(width/2 - 40, platY + 20, 80, 15);
+                        ctx.fillStyle = '#34d399';
+                        ctx.font = 'bold 12px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('充能完毕 就绪', width/2, platY + 50);
+                    } else {
+                        ctx.fillStyle = '#333';
+                        ctx.font = 'bold 12px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('等待接入', width/2, platY + 50);
+                    }
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.translate(this.drill.x, this.drill.y);
+                
+                if (this.drill.isDestroyed) {
+                    ctx.filter = 'grayscale(100%) brightness(40%)';
+                }
+
+                let tilt = Math.sin(this.drill.rotation) * 0.1; 
+                ctx.rotate(tilt);
+
+                ctx.beginPath();
+                ctx.moveTo(0, -60);
+                ctx.lineTo(30, 40);
+                ctx.lineTo(-30, 40);
+                ctx.closePath();
+                
+                let gradient = ctx.createLinearGradient(-30, 0, 30, 0);
+                let colorOffset = Math.abs(Math.sin(this.drill.rotation));
+                gradient.addColorStop(0, '#9ca3af');
+                gradient.addColorStop(colorOffset, '#f3f4f6');
+                gradient.addColorStop(1, '#6b7280');
+                ctx.fillStyle = gradient;
+                ctx.fill();
+
+                if (this.drill.heat > 0) {
+                    let heatGradient = ctx.createLinearGradient(-30, 0, 30, 0);
+                    heatGradient.addColorStop(0, '#ff0000'); 
+                    heatGradient.addColorStop(colorOffset, '#ffffff'); 
+                    heatGradient.addColorStop(1, '#b91c1c'); 
+                    
+                    ctx.save();
+                    ctx.globalAlpha = this.drill.heat; 
+                    ctx.shadowColor = '#ff2200';
+                    ctx.shadowBlur = 40 * this.drill.heat;
+                    ctx.fillStyle = heatGradient;
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                ctx.strokeStyle = this.drill.heat > 0.8 ? '#ef4444' : '#374151'; 
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                ctx.save();
+                if (this.drill.heat > 0.5) {
+                    ctx.shadowColor = '#facc15';
+                    ctx.shadowBlur = 15 * this.drill.heat;
+                }
+                ctx.strokeStyle = this.drill.heat > 0.2 ? `rgba(255, ${255 * (1-this.drill.heat)}, 0, ${0.5 + 0.5*this.drill.heat})` : '#4b5563';
+                ctx.lineWidth = 3;
+                for(let i = -40; i < 30; i+=15) {
+                    ctx.beginPath();
+                    let offset = (this.drill.rotation * 20) % 15;
+                    let yPos = i + offset;
+                    if(yPos > -50 && yPos < 35) {
+                        let widthAtY = (yPos + 60) * (30/100); 
+                        ctx.moveTo(-widthAtY, yPos);
+                        ctx.lineTo(widthAtY, yPos + 10);
+                        ctx.stroke();
+                    }
+                }
+                ctx.restore();
+
+                if (!this.drill.isDestroyed && (this.state === STATE.FLYING || this.state === STATE.DRILLING)) {
+                    let t = (this.state === STATE.PAUSED) ? 1.5 : performance.now() / 80; 
+                    
+                    let flameLen = this.state === STATE.FLYING ? 90 + Math.random() * 20 : 60 + Math.random() * 40; 
+                    let flameW = this.state === STATE.FLYING ? 18 : 22 + Math.random() * 5;
+
+                    ctx.beginPath();
+                    ctx.moveTo(-flameW, 40);
+                    ctx.quadraticCurveTo(-flameW + Math.sin(t)*10, 40 + flameLen * 0.5, 0, 40 + flameLen);
+                    ctx.quadraticCurveTo(flameW + Math.cos(t)*10, 40 + flameLen * 0.5, flameW, 40);
+                    ctx.fillStyle = `rgba(239, 68, 68, ${0.7 + Math.random()*0.3})`;
+                    ctx.fill();
+
+                    ctx.beginPath();
+                    let innerW = flameW * 0.6;
+                    let innerLen = flameLen * 0.7;
+                    ctx.moveTo(-innerW, 40);
+                    ctx.quadraticCurveTo(-innerW + Math.sin(t*1.5)*6, 40 + innerLen * 0.4, 0, 40 + innerLen);
+                    ctx.quadraticCurveTo(innerW + Math.cos(t*1.5)*6, 40 + innerLen * 0.4, innerW, 40);
+                    ctx.fillStyle = `rgba(250, 204, 21, ${0.8 + Math.random()*0.2})`;
+                    ctx.fill();
+                    
+                    ctx.beginPath();
+                    let coreW = flameW * 0.3;
+                    let coreLen = flameLen * 0.4;
+                    ctx.moveTo(-coreW, 40);
+                    ctx.quadraticCurveTo(-coreW + Math.sin(t*2)*3, 40 + coreLen * 0.3, 0, 40 + coreLen);
+                    ctx.quadraticCurveTo(coreW + Math.cos(t*2)*3, 40 + coreLen * 0.3, coreW, 40);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fill();
+                }
+                
+                if (this.drill.isDestroyed) {
+                    ctx.filter = 'none';
+                }
+                ctx.restore();
+
+                if (this.state === STATE.CHARGING) {
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(width/2 - 60, this.drill.y - 80, 120, 15);
+                    
+                    let chargeColor = `rgb(${255 * this.drill.charge}, ${255 * (1-this.drill.charge)}, 0)`;
+                    ctx.fillStyle = chargeColor;
+                    ctx.fillRect(width/2 - 60, this.drill.y - 80, 120 * this.drill.charge, 15);
+                    
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '12px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('蓄能中...', width/2, this.drill.y - 68);
+                }
+
+                this.particles.forEach(p => {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(p.x, p.y, 6, 6);
+                });
+                ctx.globalAlpha = 1.0;
+
+                ctx.fillStyle = '#1f2937';
+                ctx.fillRect(0, 0, wallWidth, height); 
+                ctx.fillRect(width - wallWidth, 0, wallWidth, height); 
+
+                let gradLeft = ctx.createLinearGradient(wallWidth - 20, 0, wallWidth, 0);
+                gradLeft.addColorStop(0, 'rgba(17, 24, 39, 0)');
+                gradLeft.addColorStop(1, 'rgba(17, 24, 39, 1)');
+                ctx.fillStyle = gradLeft;
+                ctx.fillRect(wallWidth - 20, 0, 20, height);
+
+                let gradRight = ctx.createLinearGradient(width - wallWidth, 0, width - wallWidth + 20, 0);
+                gradRight.addColorStop(0, 'rgba(17, 24, 39, 1)');
+                gradRight.addColorStop(1, 'rgba(17, 24, 39, 0)');
+                ctx.fillStyle = gradRight;
+                ctx.fillRect(width - wallWidth, 0, 20, height);
+
+                ctx.strokeStyle = '#374151';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                let patternSpacing = 150;
+                let offset = this.wallScroll % patternSpacing;
+                if (offset < 0) offset += patternSpacing;
+                
+                for(let y = offset - patternSpacing; y < height; y += patternSpacing) {
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(wallWidth, y + 30); 
+                    ctx.moveTo(width - wallWidth, y + 30);
+                    ctx.lineTo(width, y); 
+                }
+                ctx.stroke();
+
+                if (this.state === STATE.FLYING || this.state === STATE.DRILLING || (this.state === STATE.PAUSED && this.prevState !== STATE.DOCKED)) {
+                    let barX = width/2 + this.tunnelWidth/2 + 10; 
+                    let barY = this.drill.y - 40;
+                    
+                    ctx.fillStyle = '#1e3a8a';
+                    ctx.fillRect(barX, barY, 10, 80);
+                    ctx.fillStyle = '#3b82f6';
+                    let fuelH = Math.max(0, (this.drill.fuel / this.drill.maxFuel) * 80);
+                    ctx.fillRect(barX, barY + (80 - fuelH), 10, fuelH);
+                    
+                    if (this.drill.fuel / this.drill.maxFuel < 0.2 && Math.floor(performance.now() / 100) % 2 === 0) {
+                        ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+                        ctx.fillRect(barX, barY, 10, 80);
+                    }
+
+                    let hpBarX = barX + 15; 
+                    ctx.fillStyle = '#064e3b'; 
+                    ctx.fillRect(hpBarX, barY, 10, 80);
+                    ctx.fillStyle = '#10b981'; 
+                    let hpH = Math.max(0, (this.drill.hp / this.drill.maxHp) * 80);
+                    ctx.fillRect(hpBarX, barY + (80 - hpH), 10, hpH);
+
+                    if (this.drill.hp / this.drill.maxHp < 0.3 && Math.floor(performance.now() / 100) % 2 === 0) {
+                        ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+                        ctx.fillRect(hpBarX, barY, 10, 80);
+                    }
+                }
+
+                this.floatingTexts.forEach(ft => {
+                    ctx.globalAlpha = ft.life;
+                    ctx.fillStyle = ft.color;
+                    ctx.font = 'bold 20px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 3;
+                    ctx.strokeText(ft.text, ft.x, ft.y);
+                    ctx.fillText(ft.text, ft.x, ft.y);
+                });
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        const game = new Game();
+
+    </script>
+</body>
+</html>
